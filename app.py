@@ -49,6 +49,7 @@ RE_PROGRESS = re.compile(r"\.\.\. (\d+)/(\d+) frames, total so far: (\d+)")
 RE_COUNTED = re.compile(r"\[COUNTED\] frame (\d+): (\w+) \(id (\d+)\) crossed (\w+)\. Total so far: (\d+)")
 RE_DONE = re.compile(r"Done\. Processed (\d+) frames")
 RE_TOTAL = re.compile(r"Total vehicles counted: (\d+)")
+RE_PLATE = re.compile(r"\[PLATE\] id (\d+) (\w+) (\S+) conf=([\d.]+) frame (\d+)")
 RE_CLASS = re.compile(r"^\s+(\w+): (\d+)\s*$")
 
 
@@ -136,6 +137,8 @@ def run_job(job):
     save(job)
 
     cmd = [sys.executable, "-u", str(AGENT), "--source", str(d / job["input_file"]), "--output", str(raw)]
+    if job.get("plates_enabled"):
+        cmd += ["--plates", "--plates-dir", str(d / "plates")]
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     p = subprocess.Popen(cmd, cwd=str(ROOT), env=env, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -164,6 +167,11 @@ def run_job(job):
                 job["events"].append({"frame": int(m[1]), "time": round(int(m[1]) / fps, 2),
                                       "class": m[2], "track_id": int(m[3]), "direction": m[4]})
                 job["running_total"] = int(m[5])
+            elif (m := RE_PLATE.search(line)):
+                fps = job["video"].get("fps") or 25.0
+                job.setdefault("plates", []).append({"track_id": int(m[1]), "class": m[2], "text": m[3],
+                                                     "confidence": float(m[4]), "frame": int(m[5]),
+                                                     "time": round(int(m[5]) / fps, 2)})
             elif (m := RE_DONE.search(line)):
                 job["frames_processed"] = int(m[1])
             elif (m := RE_TOTAL.search(line)):
@@ -280,6 +288,8 @@ def start(job_id):
     with jobs_lock:
         if job["status"] != "uploaded":
             return jsonify(error="This video has already been submitted."), 409
+        body = request.get_json(silent=True) or {}
+        job["plates_enabled"] = bool(body.get("plates"))
         job["status"] = "queued"
         job["stage"] = "Waiting for the agent"
         save(job)
@@ -344,6 +354,14 @@ def overall():
 @app.get("/media/<job_id>/<kind>")
 def media(job_id, kind):
     job = get_job(job_id)
+    if kind.startswith("plate-"):                      # plate-<track id>: saved crop of the plate
+        tid = kind[6:]
+        if not tid.isdigit():
+            abort(404)
+        p = job_dir(job_id) / "plates" / f"{tid}.jpg"
+        if not p.exists():
+            abort(404)
+        return send_file(p, mimetype="image/jpeg")
     files = {"result": "result.mp4", "original": job["input_file"], "raw": "raw.mp4"}
     if kind not in files:
         abort(404)

@@ -22,6 +22,7 @@ Usage:
 
 import argparse
 import math
+import os
 import cv2
 from ultralytics import YOLO
 
@@ -36,6 +37,7 @@ HUD_TEXT = (255, 255, 255)
 HUD_TOTAL = (0, 220, 255)
 DOT_PENDING = (0, 255, 255)
 DOT_COUNTED = (0, 255, 0)
+PLATE_COLOR = (200, 90, 20)     # BGR: deep blue, readable on both light and dark scenes
 
 
 class VehicleCounter:
@@ -132,6 +134,84 @@ class VehicleCounter:
         return bool(record and record["counted"])
 
 
+# -- OPTIONAL: number plates --------------------------------------------------
+class PlateReader:
+    """Optional add-on (--plates). Finds and reads number plates on tracked
+    vehicles and keeps the most confident reading per track id. It never feeds
+    back into counting; it only annotates and reports."""
+
+    def __init__(self, every=3, min_box_w=60, min_conf=0.7, min_det_conf=0.6, min_plate_w=50,
+                 crops_dir=None):
+        from fast_alpr import ALPR      # imported lazily so the base agent needs nothing extra
+        self.alpr = ALPR(detector_model="yolo-v9-t-384-license-plate-end2end",
+                         ocr_model="cct-xs-v1-global-model")
+        self.every, self.min_box_w, self.min_conf = every, min_box_w, min_conf
+        # Gates against OCR guessing at blurry/tiny plates: the detector must be
+        # sure it is a plate, and the plate must be wide enough to be legible.
+        self.min_det_conf, self.min_plate_w = min_det_conf, min_plate_w
+        self.best = {}                  # track_id -> {"text","conf","class","frame","rel"}
+        self.crops_dir = crops_dir      # if set, the best plate image per track is saved here
+        if crops_dir:
+            os.makedirs(crops_dir, exist_ok=True)
+
+    @staticmethod
+    def _conf(ocr):
+        c = ocr.confidence
+        if isinstance(c, (list, tuple)):
+            c = sum(c) / len(c) if c else 0.0
+        return float(c)
+
+    def update(self, frame, track_id, cls_name, xyxy, frame_idx):
+        x1, y1, x2, y2 = [int(v) for v in xyxy]
+        if x2 - x1 < self.min_box_w or (frame_idx + track_id) % self.every:
+            return
+        h, w = frame.shape[:2]
+        crop = frame[max(0, y1):min(h, y2), max(0, x1):min(w, x2)]
+        if crop.size == 0:
+            return
+        for r in self.alpr.predict(crop):
+            if r.ocr is None or not r.ocr.text:
+                continue
+            bb = r.detection.bounding_box
+            if r.detection.confidence < self.min_det_conf or bb.x2 - bb.x1 < self.min_plate_w:
+                continue
+            conf = self._conf(r.ocr)
+            text = r.ocr.text.strip().upper()
+            old = self.best.get(track_id)
+            if len(text) >= 4 and conf >= self.min_conf and (old is None or conf > old["conf"]):
+                # plate box relative to the vehicle box, so the overlay follows the vehicle smoothly
+                vx, vy = max(0, x1), max(0, y1)
+                vw, vh = max(1, x2 - x1), max(1, y2 - y1)
+                rel = ((bb.x1 + vx - x1) / vw, (bb.y1 + vy - y1) / vh,
+                       (bb.x2 + vx - x1) / vw, (bb.y2 + vy - y1) / vh)
+                self.best[track_id] = {"text": text, "conf": conf, "class": cls_name,
+                                       "frame": frame_idx, "rel": rel}
+                if self.crops_dir:
+                    px1, py1 = int(max(0, bb.x1 - 6)), int(max(0, bb.y1 - 6))
+                    plate_img = crop[py1:int(bb.y2 + 6), px1:int(bb.x2 + 6)]
+                    if plate_img.size:
+                        cv2.imwrite(os.path.join(self.crops_dir, f"{track_id}.jpg"), plate_img)
+
+    def draw(self, frame, track_id, vehicle_xyxy):
+        """Box the plate and write its reading right on top of it."""
+        rec = self.best.get(track_id)
+        if not rec:
+            return
+        x1, y1, x2, y2 = vehicle_xyxy
+        w, h = x2 - x1, y2 - y1
+        rx1, ry1, rx2, ry2 = rec["rel"]
+        bx1, by1, bx2, by2 = int(x1 + rx1 * w), int(y1 + ry1 * h), int(x1 + rx2 * w), int(y1 + ry2 * h)
+        cv2.rectangle(frame, (bx1, by1), (bx2, by2), PLATE_COLOR, 2, cv2.LINE_AA)
+        text, scale, thick = rec["text"], 0.8, 2
+        (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, thick)
+        lx, ly = max(0, min(bx1, frame.shape[1] - tw - 14)), by1 - th - 14
+        if ly < 0:                       # no room above the plate: put the label below it
+            ly = by2 + 2
+        cv2.rectangle(frame, (lx, ly), (lx + tw + 14, ly + th + 12), PLATE_COLOR, -1)
+        cv2.putText(frame, text, (lx + 7, ly + th + 4), cv2.FONT_HERSHEY_SIMPLEX,
+                    scale, (255, 255, 255), thick, cv2.LINE_AA)
+
+
 # -- ACT ----------------------------------------------------------------------
 def draw_hud(frame, agent, height):
     """Counts panel, bottom-left: clear of YOLO's own labels (which stack at
@@ -167,7 +247,7 @@ def draw_line(frame, agent, width):
 
 def run(source, output_path, model_path="yolo11n.pt", line_fraction=0.6,
         show=False, conf=0.30, debug=False, all_classes=False,
-        band=10, min_age=3, tracker="botsort.yaml"):
+        band=10, min_age=3, tracker="botsort.yaml", plates=False, plates_dir=None):
     model = YOLO(model_path)
     COCO_NAMES = model.names  # dict of {class_id: class_name} for ALL 80 COCO classes
 
@@ -188,6 +268,8 @@ def run(source, output_path, model_path="yolo11n.pt", line_fraction=0.6,
 
     agent = VehicleCounter(line_y=line_y, band=band, min_age=min_age,
                            forget_after=int(fps * 5))
+
+    plate_reader = PlateReader(crops_dir=plates_dir) if plates else None
 
     writer = None
     if output_path:
@@ -230,6 +312,7 @@ def run(source, output_path, model_path="yolo11n.pt", line_fraction=0.6,
 
         just_crossed = []
         centroids = []   # (x, y, already_counted) for the marker dots
+        plate_boxes = []  # (vehicle xyxy, track_id) to draw plate readings on
 
         # ---- REMEMBER + DECIDE ----
         if results.boxes is not None and results.boxes.id is not None:
@@ -244,6 +327,12 @@ def run(source, output_path, model_path="yolo11n.pt", line_fraction=0.6,
                 if cls_id not in VEHICLE_CLASSES:
                     continue
                 cx, cy = float(box[0]), float(box[1])
+                if plate_reader:
+                    plate_reader.update(frame, track_id, VEHICLE_CLASSES[cls_id],
+                                        (box[0] - box[2] / 2, box[1] - box[3] / 2,
+                                         box[0] + box[2] / 2, box[1] + box[3] / 2), frame_idx)
+                    plate_boxes.append(((float(box[0] - box[2] / 2), float(box[1] - box[3] / 2),
+                                         float(box[0] + box[2] / 2), float(box[1] + box[3] / 2)), track_id))
                 crossing = agent.observe(track_id, cls_id, cy, frame_idx)
                 if crossing:
                     just_crossed.append((track_id, *crossing))
@@ -261,6 +350,8 @@ def run(source, output_path, model_path="yolo11n.pt", line_fraction=0.6,
         for cx, cy, counted in centroids:
             cv2.circle(annotated, (cx, cy), 4,
                        DOT_COUNTED if counted else DOT_PENDING, -1, cv2.LINE_AA)
+        for vbox, tid in plate_boxes:
+            plate_reader.draw(annotated, tid, vbox)
         draw_hud(annotated, agent, height)
 
         if writer:
@@ -283,6 +374,10 @@ def run(source, output_path, model_path="yolo11n.pt", line_fraction=0.6,
     print(f"Total vehicles counted: {agent.total}")
     for cls_name, count in agent.counts_by_class.items():
         print(f"  {cls_name}: {count}")
+    if plate_reader:
+        print(f"Plates read: {len(plate_reader.best)}")
+        for tid, rec in sorted(plate_reader.best.items()):
+            print(f"[PLATE] id {tid} {rec['class']} {rec['text']} conf={rec['conf']:.2f} frame {rec['frame']}")
     if output_path:
         print(f"Annotated video written to: {output_path}")
 
@@ -304,6 +399,10 @@ if __name__ == "__main__":
                          help="Frames a track must survive before it may count (guards against id-switches)")
     parser.add_argument("--tracker", default="botsort.yaml",
                          help="Ultralytics tracker config (botsort.yaml or bytetrack.yaml)")
+    parser.add_argument("--plates", action="store_true",
+                         help="Also detect and read number plates on tracked vehicles (needs fast-alpr)")
+    parser.add_argument("--plates-dir", default=None,
+                         help="With --plates: folder to save the best plate image per vehicle")
     parser.add_argument("--show", action="store_true", help="Show live preview window")
     parser.add_argument("--debug", action="store_true", help="Print every detection + confidence to the terminal")
     parser.add_argument("--all-classes", action="store_true",
@@ -311,4 +410,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     run(args.source, args.output, args.model, args.line, args.show, args.conf,
-        args.debug, args.all_classes, args.band, args.min_age, args.tracker)
+        args.debug, args.all_classes, args.band, args.min_age, args.tracker, args.plates, args.plates_dir)

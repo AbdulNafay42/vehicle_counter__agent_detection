@@ -87,6 +87,7 @@ function analyze() {
     <div class="fileinfo"><div><small>File name</small><b>${esc(f.name)}</b></div><div><small>Size</small><b>${fmtSize(f.size)}</b></div><div><small>Duration</small><b id="dur">${fmtDur(pending.duration)}</b></div></div>
     <div class="actions"><button class="btn primary" id="start">Start Analysis</button><button class="btn" id="replace">Replace video</button><button class="btn danger" id="remove">Remove</button>
     <span id="upl" class="muted"></span></div>
+    <label class="opt"><input type="checkbox" id="plates"> <span><b>Read number plates</b><small>Slower. Works only when plates are large and sharp in the video (about 50 px wide or more).</small></span></label>
     <input type="file" id="file" accept="video/*,.mkv,.avi,.mov,.mp4,.webm,.m4v" hidden>
     <div id="pvwarn"></div></div>`;
   const pv = $("#pv");
@@ -107,6 +108,7 @@ function startAnalysis() {
   const btn = $("#start"), upl = $("#upl");
   btn.disabled = true; $("#replace").disabled = true; $("#remove").disabled = true;
   btn.innerHTML = '<span class="spinner"></span> Uploading';
+  const wantPlates = $("#plates").checked;
   const fd = new FormData(); fd.append("video", pending.file);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", "/api/upload");
@@ -117,7 +119,7 @@ function startAnalysis() {
     let data = {}; try { data = JSON.parse(xhr.responseText); } catch { }
     if (xhr.status !== 201) return fail(data.error || `Upload failed (${xhr.status}).`);
     try {
-      await api(`/api/jobs/${data.id}/start`, { method: "POST" });
+      await api(`/api/jobs/${data.id}/start`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plates: wantPlates }) });
       clearPending();
       location.hash = `#/processing/${data.id}`;
     } catch (e) { fail(e.message); }
@@ -201,6 +203,7 @@ async function results(id) {
         <div class="stat"><small>Speed</small><b>${st.processing_fps ?? "—"} fps</b></div></div></div>
     </div>
   </div>
+  ${j.plates_enabled ? `<div class="card" style="margin-top:18px"><h2>Number plates</h2>${(j.plates || []).length ? `<div class="scroll"><table><thead><tr><th>Image</th><th>Reading</th><th>Vehicle</th><th>Track</th><th>Time</th><th>Confidence</th></tr></thead><tbody>${j.plates.map(p => `<tr data-t="${p.time}" style="cursor:pointer"><td><img class="platecrop" src="/media/${j.id}/plate-${p.track_id}" alt="" loading="lazy"></td><td><span class="plate">${esc(p.text)}</span></td><td>${esc(p.class)}</td><td class="tnum">#${p.track_id}</td><td class="tnum">${fmtDur(p.time)}</td><td class="tnum">${Math.round(p.confidence * 100)}%</td></tr>`).join("")}</tbody></table></div><p class="muted" style="font-size:13px;margin:10px 0 0">Compare each reading with the plate image. The reader only knows Latin letters and digits, so it can drop or misread other characters (for example a Chinese province character at the start of a plate).</p>` : '<p class="muted">No plates could be read confidently. Plates need to be large and sharp in the footage (about 50 px wide or more).</p>'}</div>` : ""}
   <div class="grid g2" style="margin-top:18px">
     <div class="card"><h2>Vehicles over time <span class="muted" style="font-weight:400">· per ${st.bucket_seconds}s</span></h2>
       <div class="chart">${st.timeline.map(t => `<div class="col" title="${fmtDur(t.start)}: ${t.count}"><i style="height:${t.count / maxB * 100}%"></i><span>${fmtDur(t.start)}</span></div>`).join("")}</div></div>

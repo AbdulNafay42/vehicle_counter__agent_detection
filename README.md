@@ -59,6 +59,15 @@ progress and tracking events, and serves the annotated video (re-encoded to H.26
 so browsers can play it). Uploads and results are kept in `data/` (git-ignored) and
 listed under **History**.
 
+### Number plates (optional)
+
+Tick **Read number plates** in the UI, or pass `--plates` on the command line.
+A plate detector and OCR model (`fast-alpr`, downloaded on first use) run on each
+tracked vehicle and keep the most confident reading per vehicle. Counting is
+unaffected. It only works when plates are large and sharp (roughly 50 px wide or
+more); on typical wide CCTV footage it will find few or none. The OCR model is
+trained on Latin-script plates, and readings can be wrong, so verify them.
+
 ## Results
 
 On the included `traffic.mp4` (1280x720, 25 fps, ~48 s of CCTV):
