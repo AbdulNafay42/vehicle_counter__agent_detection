@@ -41,8 +41,9 @@ nav a.active{background:var(--accent-2);color:var(--accent-ink)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px}
 .card h2{font-size:15px;font-weight:600;margin-bottom:14px}
 .grid{display:grid;gap:18px}
-.g4{grid-template-columns:repeat(4,1fr)}
-.g2{grid-template-columns:1.1fr 1fr}
+.grid>*{min-width:0}
+.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.g2{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 .g-res{grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);align-items:start}
 .kpi .label{color:var(--muted);font-size:13px;font-weight:500}
 .kpi .value{font-size:34px;font-weight:650;letter-spacing:-.03em;margin-top:4px;font-variant-numeric:tabular-nums}
@@ -120,7 +121,7 @@ td{padding:7px 8px;border-bottom:1px solid var(--line);text-transform:capitalize
 #toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
 .toast{background:#1c1b22;color:#fff;padding:11px 16px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.2);max-width:360px;font-size:14px}
 .toast.err{background:var(--err)}
-@media(max-width:1000px){.g4{grid-template-columns:repeat(2,1fr)}.g2,.g-res{grid-template-columns:1fr}}
+@media(max-width:1000px){.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.g2,.g-res{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:780px){
   .shell{grid-template-columns:1fr}
   .sidebar{position:fixed;z-index:20;left:0;width:248px;transform:translateX(-100%);transition:.2s;box-shadow:var(--shadow)}
@@ -129,6 +130,9 @@ td{padding:7px 8px;border-bottom:1px solid var(--line);text-transform:capitalize
   .topbar{padding:16px 18px 4px}.topbar h1{font-size:20px}
   #view{padding:12px 18px 40px}
   .fileinfo{grid-template-columns:1fr}
+  .thumb{display:none}
+  .row{flex-wrap:wrap;gap:8px 12px}
+  .row .grow{flex-basis:60%}
   .total-hero b{font-size:44px}
 }
 .opt{display:flex;gap:10px;align-items:flex-start;margin-top:16px;padding:12px 14px;background:var(--bg);border-radius:10px;cursor:pointer}
