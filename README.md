@@ -7,8 +7,6 @@ virtual counting line.
 Built as an agent: it perceives the scene, remembers what it has seen, decides
 whether a genuine crossing occurred, and acts on that decision.
 
-![Trafficlens web interface: results page on desktop and dashboard on mobile](docs/mockup.png)
-
 ![Trafficlens results page with the vehicle count callout, and the mobile dashboard](docs/mockup-alt.webp)
 
 ## Getting started
