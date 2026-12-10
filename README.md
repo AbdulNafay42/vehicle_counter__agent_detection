@@ -33,7 +33,8 @@ python vehicle_counter.py --source traffic.mp4 --output result.mp4
 
 Model weights are not committed. Ultralytics downloads `yolo11n.pt` (5.6 MB)
 automatically on the first run, so step 5 needs an internet connection the
-first time.
+first time. The optional number plate models (about 10 MB) download the first
+time you use `--plates`.
 
 On CPU the sample clip takes a few minutes with `yolo11n.pt`, longer with
 `yolo11s.pt`. Progress prints every 100 frames.
@@ -61,12 +62,35 @@ listed under **History**.
 
 ### Number plates (optional)
 
-Tick **Read number plates** in the UI, or pass `--plates` on the command line.
-A plate detector and OCR model (`fast-alpr`, downloaded on first use) run on each
-tracked vehicle and keep the most confident reading per vehicle. Counting is
-unaffected. It only works when plates are large and sharp (roughly 50 px wide or
-more); on typical wide CCTV footage it will find few or none. The OCR model is
-trained on Latin-script plates, and readings can be wrong, so verify them.
+Tick **Read number plates** on the Video Analysis page before pressing **Start
+Analysis**, or pass `--plates` on the command line.
+
+For every tracked vehicle the agent crops it, finds the plate with a plate
+detector, and reads it with an OCR model (both from
+[`fast-alpr`](https://github.com/ankandrew/fast-alpr), running locally). It keeps
+the most confident reading per vehicle, so one car produces one plate entry.
+Counting is unaffected.
+
+What you get:
+
+- **In the video:** a blue box around the plate with the reading written above it.
+- **Results page:** a *Number plates* table with a cropped image of each plate, the
+  reading, vehicle type, track id, time and confidence. Click a row to jump to that
+  moment in the video.
+- **Command line:** `[PLATE] id 29 car APH188 conf=1.00 frame 490` lines, plus a
+  cropped image per plate if you pass `--plates-dir some_folder`.
+
+Readings are only reported when the detector is at least 60% sure it found a plate,
+the plate is at least 50 px wide, and the OCR confidence is at least 70%.
+
+**Limitations.** This only works when plates are large and sharp, roughly 50 px
+wide or more (a close or low camera facing the front or back of vehicles). On wide,
+high-mounted CCTV footage it will find few plates, and its readings there can be
+wrong, including confidently wrong. The OCR model knows Latin letters and digits
+only, so characters such as a Chinese province prefix are dropped or turned into a
+similar-looking letter. Always compare the reading with the plate image. Plate
+reading also makes processing slower. Number plates are personal data in many
+places, so check the rules that apply to you before using this on real footage.
 
 ## Results
 
@@ -98,6 +122,9 @@ python vehicle_counter.py --source traffic.mp4 --output "" --show
 
 # Webcam
 python vehicle_counter.py --source 0
+
+# Also read number plates, saving a cropped image of each one
+python vehicle_counter.py --source traffic.mp4 --output result.mp4 --plates --plates-dir plates
 ```
 
 ### Options
@@ -112,6 +139,8 @@ python vehicle_counter.py --source 0
 | `--band`        | `10`           | Dead-band in pixels either side of the line                 |
 | `--min-age`     | `3`            | Frames a track must survive before it may count             |
 | `--tracker`     | `botsort.yaml` | Tracker config (`botsort.yaml` or `bytetrack.yaml`)          |
+| `--plates`      | off            | Also detect and read number plates (see above)              |
+| `--plates-dir`  | *(none)*       | With `--plates`: folder to save a cropped image per plate    |
 | `--show`        | off            | Live preview window                                         |
 | `--debug`       | off            | Print every detection and confidence                        |
 | `--all-classes` | off            | Diagnostic: detect all 80 COCO classes, unfiltered          |
@@ -170,6 +199,7 @@ on long inputs.
 - **Orange lines** - the dead-band edges at `line_y +/- band`
 - **Yellow dot** - a tracked vehicle's centroid, not yet counted
 - **Green dot** - this track has been counted and cannot count again
+- **Blue box and label** - a number plate and its reading (only with `--plates`)
 
 The dot is the exact pixel the counting logic tests, so every count can be
 verified by eye.
@@ -182,6 +212,8 @@ verified by eye.
   true throughput of the clip is 36 plus whatever had already passed.
 - Counting uses the box centre, so a long vehicle counts when its middle crosses,
   not its front bumper.
+- Number plate reading needs large, sharp plates and handles Latin-script plates
+  only; see [Number plates](#number-plates-optional).
 - If a track vanishes for over 5 seconds and the tracker reissues the same id, it
   could be counted twice. This never triggers on the sample clip; it is the
   trade-off for bounded memory.
