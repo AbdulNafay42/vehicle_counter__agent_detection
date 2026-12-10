@@ -7,6 +7,8 @@ virtual counting line.
 Built as an agent: it perceives the scene, remembers what it has seen, decides
 whether a genuine crossing occurred, and acts on that decision.
 
+![Trafficlens web interface: results page on desktop and dashboard on mobile](docs/mockup.png)
+
 ## Getting started
 
 Requires **Python 3.10 or newer** (developed on 3.13) and git.
