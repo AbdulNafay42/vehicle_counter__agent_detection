@@ -9,6 +9,8 @@ whether a genuine crossing occurred, and acts on that decision.
 
 ![Trafficlens web interface: results page on desktop and dashboard on mobile](docs/mockup.png)
 
+![Trafficlens results page with the vehicle count callout, and the mobile dashboard](docs/mockup-alt.webp)
+
 ## Getting started
 
 Requires **Python 3.10 or newer** (developed on 3.13) and git.
