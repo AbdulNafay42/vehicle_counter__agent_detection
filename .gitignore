@@ -10,6 +10,9 @@ __pycache__/
 # YOLO model weights - ultralytics downloads these automatically on first run
 *.pt
 
+# Web UI uploads and results
+data/
+
 # Videos: ignore generated output, keep the sample input
 *.mp4
 !traffic.mp4

@@ -47,6 +47,18 @@ above, or allow local scripts for your user once:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
+## Web interface
+
+```bash
+python app.py        # then open http://127.0.0.1:5000
+```
+
+Upload a video, press **Start Analysis**, and watch progress live. The UI runs the
+unchanged `vehicle_counter.py` as a subprocess, reads its real output for counts,
+progress and tracking events, and serves the annotated video (re-encoded to H.264
+so browsers can play it). Uploads and results are kept in `data/` (git-ignored) and
+listed under **History**.
+
 ## Results
 
 On the included `traffic.mp4` (1280x720, 25 fps, ~48 s of CCTV):

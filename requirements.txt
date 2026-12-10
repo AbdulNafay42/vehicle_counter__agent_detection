@@ -3,3 +3,5 @@
 ultralytics==8.4.138
 opencv-python==5.0.0.93
 torch==2.14.0
+flask
+imageio-ffmpeg
